@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spam SMS Filter</title>
+<style>
+:root{--bg:#f1f0f7;--card:#fff;--ink:#231f3d;--mute:#615d7a;--line:#d5d2e6;--accent:#4b3fb5;--spam:#b3261e;--ok:#1d6f42;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#17152a;--card:#221f3a;--ink:#eeecfa;--mute:#aca8c8;--line:#3d3960;--accent:#a89dff;--spam:#ff8a80;--ok:#6fd69a;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:600px;margin:auto;padding:32px 16px}
+h1{font-size:2rem;margin:0}
+p{color:var(--mute)}
+textarea{width:100%;min-height:130px;padding:14px;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:18px 18px 18px 4px;resize:vertical}
+button{font:inherit;padding:8px 14px;margin:8px 6px 0 0;border-radius:20px;border:1px solid var(--accent);background:none;color:var(--accent);cursor:pointer}
+#out{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:16px;margin-top:20px}
+#verdict{font-size:1.6rem;font-weight:700}
+meter{width:100%;height:16px}
+</style>
+</head>
+<body>
+<main>
+<h1>Spam SMS Filter</h1>
+<p>Paste a message to check whether it looks like spam. Your text stays in your browser.</p>
+<textarea id="sms" aria-label="SMS text" placeholder="Type or paste an SMS here"></textarea>
+<div>
+<button data-s="Congratulations! You won 50,000 taka. Click http://win.example to claim now">Spam example</button>
+<button data-s="Ami 10 minute por ashchi, tumi gate er samne thako">Normal example</button>
+<button data-s="">Clear</button>
+</div>
+<div id="out" aria-live="polite">
+<div id="verdict"></div>
+<meter id="m" min="0" max="100" value="0" aria-label="Spam score"></meter>
+<div id="why"></div>
+</div>
+<p>This demo uses a Naive Bayes classifier trained on a few sample messages, so it can be wrong. Never share your PIN or OTP with anyone.</p>
+</main>
+<script>
+const spam=[
+"Congratulations you have won a cash prize claim now",
+"You are selected winner of lottery send your details",
+"Free entry win iphone click the link now",
+"Urgent your account is blocked verify your password here",
+"Get instant loan no documents apply now",
+"Limited offer buy now 90% discount click link",
+"Earn money from home daily income join now",
+"Your bKash account will be closed send OTP and PIN urgently",
+"Claim your free reward before it expires today",
+"Apni lottery jitechen taka pete ekhoni call korun",
+"Ghore bose income korun protidin link e click korun",
+"Bumper offer free recharge pete ekhoni register korun",
+"অভিনন্দন আপনি পুরস্কার জিতেছেন এখনই কল করুন",
+"আপনার অ্যাকাউন্ট বন্ধ হবে পিন ও ওটিপি পাঠান"];
+const ham=[
+"Are we still meeting for lunch today",
+"I will call you after class",
+"Please send me the assignment file when you are free",
+"Happy birthday have a great day",
+"Your order has been delivered thank you",
+"Can you pick up some milk on the way home",
+"The meeting is moved to 3 pm tomorrow",
+"Mom I reached safely do not worry",
+"Ami ektu por ashchi tumi gate er samne thako",
+"Kalke class koytay amake janio",
+"Bashay ashar somoy bazar niye esho",
+"Tumi kemon acho onek din kotha hoy na",
+"আমি বাসায় পৌঁছে গেছি চিন্তা করো না",
+"কাল ক্লাস কয়টায় আমাকে জানিও"];
+function words(t){
+  t=t.toLowerCase();
+  const f=[];
+  if(/https?:|www\./.test(t))f.push('has-link');
+  if(/৳|\$|\btk\b|taka|টাকা/.test(t))f.push('has-money');
+  return f.concat(t.replace(/https?:\S+|www\.\S+/g,' ').match(/[\p{L}\p{M}\p{N}]+/gu)||[]);
+}
+function count(list){
+  const c=new Map();let n=0;
+  list.forEach(s=>words(s).forEach(w=>{c.set(w,(c.get(w)||0)+1);n++}));
+  return {c,n};
+}
+const S=count([...spam,'has-link has-link has-link','taka taka']),H=count(ham);
+const vocab=new Set([...S.c.keys(),...H.c.keys()]).size;
+const weight=w=>Math.log(((S.c.get(w)||0)+1)/(S.n+vocab))-Math.log(((H.c.get(w)||0)+1)/(H.n+vocab));
+const $=id=>document.getElementById(id);
+function check(){
+  const known=[...new Set(words($('sms').value))].filter(w=>S.c.has(w)||H.c.has(w));
+  if(!known.length){
+    $('verdict').textContent=$('sms').value.trim()?'Not enough known words':'Waiting for a message';
+    $('verdict').style.color='';$('out').style.borderColor='';$('m').value=0;$('why').textContent='';
+    return;
+  }
+  const p=100/(1+Math.exp(-known.reduce((a,w)=>a+weight(w),0)));
+  const bad=p>=70,unsure=p>40&&p<70;
+  const color=bad?'var(--spam)':unsure?'var(--mute)':'var(--ok)';
+  $('verdict').textContent=(bad?'Likely spam':unsure?'Not sure':'Looks normal')+' ('+Math.round(p)+'% spam score)';
+  $('verdict').style.color=$('out').style.borderColor=color;
+  $('m').value=p;
+  const top=known.filter(w=>weight(w)>0).sort((a,b)=>weight(b)-weight(a)).slice(0,5);
+  $('why').textContent=top.length?'Spam signals: '+top.join(', '):'No strong spam signals found.';
+}
+$('sms').addEventListener('input',check);
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>{$('sms').value=b.dataset.s;check()});
+check();
+</script>
+</body>
+</html>
